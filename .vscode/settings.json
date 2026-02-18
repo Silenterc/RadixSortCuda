@@ -1,0 +1,21 @@
+{
+    "workbench.statusBar.visible": true,
+    "cmake.options.statusBarVisibility": "icon",
+    "cmake.options.advanced": {
+        "configure": {
+            "projectStatusVisibility": "visible"
+        },
+        "build": {
+            "statusBarVisibility": "icon",
+            "inheritDefault": "icon"
+        },
+        "launch": {
+            "statusBarVisibility": "icon",
+            "inheritDefault": "icon"
+        },
+        "debug": {
+            "statusBarVisibility": "icon",
+            "inheritDefault": "icon"
+        }
+    }
+}
