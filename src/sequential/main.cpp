@@ -1,6 +1,7 @@
 #include <iostream>
+#include "../common/common.hpp"
 
 int main() {
-  std::cout << "Hello from radix_seq template.\n";
+  generateAllDatasets("../");
   return 0;
 }

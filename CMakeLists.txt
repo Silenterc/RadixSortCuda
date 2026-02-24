@@ -20,10 +20,20 @@ option(RADIX_BUILD_SEQ "Build sequential C++ executable" ON)
 option(RADIX_BUILD_CUDA "Build CUDA executable" ON)
 option(RADIX_ENABLE_TESTS "Build tests" OFF)
 
-add_library(radix_common STATIC
-  src/common/common.cpp
+# Auto-collect sources so new files are picked up without touching CMakeLists.txt.
+file(GLOB RADIX_COMMON_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/common/*.cpp"
 )
-target_include_directories(radix_common PUBLIC include)
+file(GLOB RADIX_SEQ_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/sequential/*.cpp"
+)
+file(GLOB RADIX_CUDA_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/*.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/*.cu"
+)
+
+add_library(radix_common STATIC ${RADIX_COMMON_SOURCES})
+target_include_directories(radix_common PUBLIC src src/common)
 target_compile_features(radix_common PUBLIC cxx_std_20)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -31,20 +41,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 if(RADIX_BUILD_SEQ)
-  add_executable(radix_seq
-    src/sequential/main.cpp
-    src/sequential/radix_sort_cpu.cpp
-  )
+  add_executable(radix_seq ${RADIX_SEQ_SOURCES})
   target_link_libraries(radix_seq PRIVATE radix_common)
 endif()
 
 if(RADIX_BUILD_CUDA)
   find_package(CUDAToolkit REQUIRED)
 
-  add_executable(radix_cuda
-    src/cuda/main.cu
-    src/cuda/radix_sort_cuda.cu
-  )
+  add_executable(radix_cuda ${RADIX_CUDA_SOURCES})
   target_link_libraries(radix_cuda PRIVATE radix_common CUDA::cudart)
   set_target_properties(radix_cuda PROPERTIES
     CUDA_SEPARABLE_COMPILATION ON
