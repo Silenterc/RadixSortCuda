@@ -1,6 +1,10 @@
 {
     "workbench.statusBar.visible": true,
     "cmake.options.statusBarVisibility": "icon",
+    "cmake.ctest.testExplorerIntegrationEnabled": true,
+    "cmake.configureSettings": {
+        "RADIX_ENABLE_TESTS": "ON"
+    },
     "cmake.options.advanced": {
         "configure": {
             "projectStatusVisibility": "visible"

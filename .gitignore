@@ -1,4 +1,6 @@
 build/
+build-tests/
+build-*/
 data/
 cmake-build-*/
 CMakeCache.txt

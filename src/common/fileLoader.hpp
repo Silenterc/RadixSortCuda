@@ -39,6 +39,9 @@ class FileLoader {
     static std::filesystem::path makeDatasetPath(
         const std::filesystem::path& rootDir,
         const DatasetSpec& spec);
+    static std::filesystem::path resolveDatasetPath(
+        const std::filesystem::path& rootDir,
+        const DatasetSpec& spec);
     static std::uint64_t parseDatasetCount(const std::string& countTag);
 
     std::uint64_t* loadDatasetFile(

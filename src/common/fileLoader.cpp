@@ -1,5 +1,6 @@
 #include "fileLoader.hpp"
 
+#include <filesystem>
 #include <iomanip>
 #include <sstream>
 
@@ -51,6 +52,31 @@ std::filesystem::path FileLoader::makeDatasetPath(
   return rootDir / "data" / widthDirectory(spec.width) /
          distributionDirectory(spec.distribution) / spec.countTag /
          sampleFileName(spec.sampleIndex);
+}
+
+std::filesystem::path FileLoader::resolveDatasetPath(
+    const std::filesystem::path& rootDir,
+    const DatasetSpec& spec) {
+  const std::filesystem::path requestedPath = makeDatasetPath(rootDir, spec);
+  if (std::filesystem::exists(requestedPath)) {
+    return requestedPath;
+  }
+
+  std::filesystem::path current = std::filesystem::current_path();
+  while (true) {
+    const std::filesystem::path candidate = makeDatasetPath(current, spec);
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+
+    const std::filesystem::path parent = current.parent_path();
+    if (parent == current) {
+      break;
+    }
+    current = parent;
+  }
+
+  return requestedPath;
 }
 
 std::uint64_t FileLoader::parseDatasetCount(const std::string& countTag) {
@@ -133,5 +159,5 @@ std::uint64_t* FileLoader::loadDataset(
     return nullptr;
   }
 
-  return loadDatasetFile(makeDatasetPath(rootDir, spec), valueCount);
+  return loadDatasetFile(resolveDatasetPath(rootDir, spec), valueCount);
 }
