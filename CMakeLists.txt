@@ -31,6 +31,7 @@ file(GLOB RADIX_CUDA_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/*.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/*.cu"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/detail/*.cu"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/kernels/*.cu"
 )
 
 add_library(radix_common STATIC ${RADIX_COMMON_SOURCES})
