@@ -48,14 +48,14 @@ namespace radix::detail {
 
         allocateDeviceBuffers(buffers, count);
 
-        std::uint32_t* current = buffers.d_stage;
+        const std::uint32_t* current = d_keys;
         try {
             // Separate the pass stages
             for (int shift = 0; shift < 32; shift += Config::kBitsPerPass) {
+                // 1. Launch local-sort kernel into buffers.d_stage
                 blockLocalSortKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
                     current, buffers.d_stage, count, shift
                 );
-            // 1. Launch local-sort kernel into buffers.d_stage
             // 2. Launch per-block bucket counts and local bucket starts kernels
             // 3. Prefix-sum the flattened [bucket][block] table using buffers.d_scanTemp
             // 4. Scatter into final pass positions in buffers.d_out
