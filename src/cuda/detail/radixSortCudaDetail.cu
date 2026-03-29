@@ -9,6 +9,18 @@
 #include <string>
 
 namespace radix::detail {
+    void prefixSumBucketCounts(DeviceBuffers& buffers) {
+        const std::size_t metadataCount =
+        static_cast<std::size_t>(Config::kRadix) * buffers.numBlocks;
+        cub::DeviceScan::ExclusiveSum(
+            buffers.d_scanTemp,
+            buffers.scanTempBytes,
+            buffers.d_bucketCounts,
+            buffers.d_bucketStarts,
+            metadataCount
+        );
+    }
+
     void allocateDeviceBuffers(DeviceBuffers& buffers, std::size_t count) {
         const std::size_t elementBytes = count * sizeof(std::uint32_t);
         const std::size_t metadataCount =
@@ -21,8 +33,14 @@ namespace radix::detail {
         cudaMalloc(&buffers.d_bucketCounts, metadataBytes);
         cudaMalloc(&buffers.d_bucketStarts, metadataBytes);
 
-        buffers.d_scanTemp = nullptr;
-        buffers.scanTempBytes = 0;
+        cub::DeviceScan::ExclusiveSum(
+            nullptr,
+            buffers.scanTempBytes,
+            buffers.d_bucketCounts,
+            buffers.d_bucketStarts,
+            metadataCount
+        );
+        cudaMalloc(&buffers.d_scanTemp, buffers.scanTempBytes);
     }
 
     void freeDeviceBuffers(DeviceBuffers& buffers) {
@@ -57,7 +75,9 @@ namespace radix::detail {
                 blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
                     current, buffers.d_stage, buffers.d_bucketCounts, count, shift
                 );
-            // 3. Prefix-sum the flattened [bucket][block] table using buffers.d_scanTemp
+
+                // 3. Prefix-sum the flattened [bucket][block] table
+                prefixSumBucketCounts(buffers);
             // 4. Scatter into final pass positions in buffers.d_out
             }
         } catch (...) {

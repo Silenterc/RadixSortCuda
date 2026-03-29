@@ -6,7 +6,7 @@
 
 namespace radix::detail {
 
-// Kernel 1 - block-local stable sort by current radix digit
+// Kernel 1 - Block-local stable sort by current radix digit
 // Kernel 2 - Compute counts for each of the kRadix buckets, storing them
 // to global memory in column-major order
 __global__ void blockLocalSortAndComputeCountsKernel(

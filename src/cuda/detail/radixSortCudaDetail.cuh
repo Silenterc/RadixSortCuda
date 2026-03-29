@@ -18,7 +18,7 @@ namespace radix::detail {
         std::uint32_t* d_out = nullptr; // pass output
 
         std::uint32_t* d_bucketCounts = nullptr; // [kRadix * numBlocks], column-major
-        std::uint32_t* d_bucketStarts = nullptr; // [kRadix * numBlocks], scanned counts
+        std::uint32_t* d_bucketStarts = nullptr; // [kRadix * numBlocks], scanned counts (offsets)
 
         void* d_scanTemp = nullptr;
         std::size_t scanTempBytes = 0;
@@ -28,6 +28,13 @@ namespace radix::detail {
 
     void allocateDeviceBuffers(DeviceBuffers& buffers, std::size_t count);
     void freeDeviceBuffers(DeviceBuffers& buffers);
+    /*
+    For each bucket, we go through all of its entries from each block
+    And write it back to the correct place (the offset(exclusive))
+    | Bucket 0 | Bucket 1 | ... -> | Bucket 0 | Bucket 1 | ...
+    | 2, 4, 5  | 2, 0, 7  | ... -> | 0, 2, 6  | 11, 13, 13| ...
+    */
+    void prefixSumBucketCounts(DeviceBuffers& buffers);
 
     void radixSortDevice(std::uint32_t* d_keys, std::size_t count);
 };

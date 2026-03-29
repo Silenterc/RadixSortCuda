@@ -26,3 +26,20 @@ target_link_libraries(radix_sort_cuda_kernel1_tests PRIVATE
 )
 
 add_test(NAME radix_sort_cuda_kernel1_tests COMMAND radix_sort_cuda_kernel1_tests)
+
+add_executable(radix_sort_cuda_prefix_sum_tests
+  radixSortCudaPrefixSum.test.cu
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src/cuda/detail/radixSortCudaDetail.cu
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src/cuda/kernels/radixSortCudaKernels.cu
+)
+
+target_include_directories(radix_sort_cuda_prefix_sum_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src
+)
+
+target_link_libraries(radix_sort_cuda_prefix_sum_tests PRIVATE
+  radix_common
+  CUDA::cudart
+)
+
+add_test(NAME radix_sort_cuda_prefix_sum_tests COMMAND radix_sort_cuda_prefix_sum_tests)
