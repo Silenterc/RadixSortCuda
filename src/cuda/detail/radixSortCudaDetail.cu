@@ -71,7 +71,7 @@ namespace radix::detail {
             // Separate the pass stages
             for (int shift = 0; shift < 32; shift += Config::kBitsPerPass) {
                 // 1. Launch local-sort kernel into buffers.d_stage
-                // 2. Launch per-block bucket counts and local bucket starts kernels
+                // 2. Launch per-block bucket counts kernel
                 blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
                     current, buffers.d_stage, buffers.d_bucketCounts, count, shift
                 );
@@ -83,8 +83,12 @@ namespace radix::detail {
                 globalScatterKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
                     buffers.d_stage, buffers.d_bucketStarts, buffers.d_out, count, shift
                 );
-                
 
+                current = buffers.d_out;
+            }
+
+            if (current != d_keys) {
+                cudaMemcpy(d_keys, current, count * sizeof(std::uint32_t), cudaMemcpyDeviceToDevice);
             }
         } catch (...) {
             freeDeviceBuffers(buffers);
