@@ -78,7 +78,13 @@ namespace radix::detail {
 
                 // 3. Prefix-sum the flattened [bucket][block] table
                 prefixSumBucketCounts(buffers);
-            // 4. Scatter into final pass positions in buffers.d_out
+
+                // 4. Scatter into final pass positions in buffers.d_out
+                globalScatterKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
+                    buffers.d_stage, buffers.d_bucketStarts, buffers.d_out, count, shift
+                );
+                
+
             }
         } catch (...) {
             freeDeviceBuffers(buffers);

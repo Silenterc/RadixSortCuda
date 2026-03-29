@@ -17,4 +17,13 @@ __global__ void blockLocalSortAndComputeCountsKernel(
     int shift
 );
 
+// Kernel 4 - Global scatter to memory using local and global offsets
+__global__ void globalScatterKernel(
+    const std::uint32_t* d_stage,
+    const std::uint32_t* d_bucketStarts,
+    std::uint32_t* d_out,
+    std::size_t count,
+    int shift
+);
+
 }
