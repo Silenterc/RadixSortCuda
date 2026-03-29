@@ -27,18 +27,64 @@ std::uint32_t extractDigit(std::uint32_t value, int shift)
     return (value >> shift) & (radix::detail::Config::kRadix - 1u);
 }
 
-std::vector<std::uint32_t> expectedDigitOrder(
+std::vector<std::uint32_t> expectedBlockLocalDigitOrder(
     const std::vector<std::uint32_t>& input,
     int shift)
 {
     std::vector<std::uint32_t> expected = input;
-    std::stable_sort(
-        expected.begin(),
-        expected.end(),
-        [shift](std::uint32_t lhs, std::uint32_t rhs) {
-            return extractDigit(lhs, shift) < extractDigit(rhs, shift);
-        });
+
+    for (std::size_t blockBase = 0; blockBase < expected.size();
+         blockBase += radix::detail::Config::kItemsPerBlock)
+    {
+        const auto blockEnd =
+            std::min(blockBase + radix::detail::Config::kItemsPerBlock, expected.size());
+        std::stable_sort(
+            expected.begin() + static_cast<std::ptrdiff_t>(blockBase),
+            expected.begin() + static_cast<std::ptrdiff_t>(blockEnd),
+            [shift](std::uint32_t lhs, std::uint32_t rhs) {
+                return extractDigit(lhs, shift) < extractDigit(rhs, shift);
+            });
+    }
+
     return expected;
+}
+
+std::vector<std::uint32_t> expectedBucketCountsColumnMajor(
+    const std::vector<std::uint32_t>& input,
+    int shift)
+{
+    const std::size_t numBlocks =
+        (input.size() + radix::detail::Config::kItemsPerBlock - 1) /
+        radix::detail::Config::kItemsPerBlock;
+    std::vector<std::uint32_t> expected(
+        static_cast<std::size_t>(radix::detail::Config::kRadix) * numBlocks,
+        0u);
+
+    for (std::size_t block = 0; block < numBlocks; ++block)
+    {
+        const std::size_t blockBase = block * radix::detail::Config::kItemsPerBlock;
+        const std::size_t blockEnd =
+            std::min(blockBase + radix::detail::Config::kItemsPerBlock, input.size());
+
+        for (std::size_t index = blockBase; index < blockEnd; ++index)
+        {
+            const auto bucket = static_cast<std::size_t>(extractDigit(input[index], shift));
+            const auto columnMajorIndex = bucket * numBlocks + block;
+            ++expected[columnMajorIndex];
+        }
+    }
+
+    return expected;
+}
+
+void printValues(
+    const std::vector<std::uint32_t>& values,
+    std::string_view label)
+{
+    std::cerr << label << ": ";
+    for (std::uint32_t value : values)
+        std::cerr << value << ' ';
+    std::cerr << '\n';
 }
 
 bool runKernelCase(
@@ -48,12 +94,25 @@ bool runKernelCase(
 {
     std::uint32_t* d_input = nullptr;
     std::uint32_t* d_output = nullptr;
+    std::uint32_t* d_bucketCounts = nullptr;
     const std::size_t bytes = input.size() * sizeof(std::uint32_t);
+    const std::size_t numBlocks =
+        (input.size() + radix::detail::Config::kItemsPerBlock - 1) /
+        radix::detail::Config::kItemsPerBlock;
+    const std::size_t bucketCountsSize =
+        static_cast<std::size_t>(radix::detail::Config::kRadix) * numBlocks;
+    const std::size_t bucketCountsBytes = bucketCountsSize * sizeof(std::uint32_t);
 
     if (!checkCuda(cudaMalloc(&d_input, bytes), "cudaMalloc(d_input)"))
         return false;
     if (!checkCuda(cudaMalloc(&d_output, bytes), "cudaMalloc(d_output)"))
     {
+        cudaFree(d_input);
+        return false;
+    }
+    if (!checkCuda(cudaMalloc(&d_bucketCounts, bucketCountsBytes), "cudaMalloc(d_bucketCounts)"))
+    {
+        cudaFree(d_output);
         cudaFree(d_input);
         return false;
     }
@@ -68,9 +127,10 @@ bool runKernelCase(
 
     if (ok)
     {
-        radix::detail::blockLocalSortKernel<<<1, radix::detail::Config::kBlockThreads>>>(
+        radix::detail::blockLocalSortAndComputeCountsKernel<<<numBlocks, radix::detail::Config::kBlockThreads>>>(
             d_input,
             d_output,
+            d_bucketCounts,
             input.size(),
             shift);
 
@@ -90,22 +150,41 @@ bool runKernelCase(
         ok = false;
     }
 
+    std::vector<std::uint32_t> actualBucketCounts(bucketCountsSize, 0u);
+    if (ok &&
+        !checkCuda(
+            cudaMemcpy(
+                actualBucketCounts.data(),
+                d_bucketCounts,
+                bucketCountsBytes,
+                cudaMemcpyDeviceToHost),
+            "cudaMemcpy bucketCounts device->host"))
+    {
+        ok = false;
+    }
+
+    cudaFree(d_bucketCounts);
     cudaFree(d_output);
     cudaFree(d_input);
 
     if (!ok)
         return false;
 
-    const auto expected = expectedDigitOrder(input, shift);
-    if (actual != expected)
+    const auto expectedSorted = expectedBlockLocalDigitOrder(input, shift);
+    if (actual != expectedSorted)
     {
-        std::cerr << caseName << " failed\nExpected: ";
-        for (std::uint32_t value : expected)
-            std::cerr << value << ' ';
-        std::cerr << "\nActual:   ";
-        for (std::uint32_t value : actual)
-            std::cerr << value << ' ';
-        std::cerr << '\n';
+        std::cerr << caseName << " failed: block-local sort mismatch\n";
+        printValues(expectedSorted, "Expected");
+        printValues(actual, "Actual");
+        return false;
+    }
+
+    const auto expectedBucketCounts = expectedBucketCountsColumnMajor(input, shift);
+    if (actualBucketCounts != expectedBucketCounts)
+    {
+        std::cerr << caseName << " failed: bucket counts mismatch\n";
+        printValues(expectedBucketCounts, "Expected counts");
+        printValues(actualBucketCounts, "Actual counts");
         return false;
     }
 
@@ -141,6 +220,20 @@ bool testEdgeCaseValues()
         "testEdgeCaseValues");
 }
 
+bool testMultiBlockCounts()
+{
+    std::vector<std::uint32_t> input;
+    input.reserve(static_cast<std::size_t>(radix::detail::Config::kItemsPerBlock) + 19u);
+
+    for (std::size_t i = 0; i < static_cast<std::size_t>(radix::detail::Config::kItemsPerBlock) + 19u; ++i)
+    {
+        input.push_back(
+            static_cast<std::uint32_t>((i * 37u) ^ (i << 8) ^ 0xABCD1234u));
+    }
+
+    return runKernelCase(input, 8, "testMultiBlockCounts");
+}
+
 } // namespace
 
 int main()
@@ -150,6 +243,8 @@ int main()
     if (!testTwentyNumbers())
         return EXIT_FAILURE;
     if (!testEdgeCaseValues())
+        return EXIT_FAILURE;
+    if (!testMultiBlockCounts())
         return EXIT_FAILURE;
 
     return EXIT_SUCCESS;

@@ -53,10 +53,10 @@ namespace radix::detail {
             // Separate the pass stages
             for (int shift = 0; shift < 32; shift += Config::kBitsPerPass) {
                 // 1. Launch local-sort kernel into buffers.d_stage
-                blockLocalSortKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
-                    current, buffers.d_stage, count, shift
+                // 2. Launch per-block bucket counts and local bucket starts kernels
+                blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
+                    current, buffers.d_stage, buffers.d_bucketCounts, count, shift
                 );
-            // 2. Launch per-block bucket counts and local bucket starts kernels
             // 3. Prefix-sum the flattened [bucket][block] table using buffers.d_scanTemp
             // 4. Scatter into final pass positions in buffers.d_out
             }
