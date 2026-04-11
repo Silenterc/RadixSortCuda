@@ -87,6 +87,7 @@ namespace radix::detail {
                 current = buffers.d_out;
             }
 
+            // d_keys is the output
             if (current != d_keys) {
                 cudaMemcpy(d_keys, current, count * sizeof(std::uint32_t), cudaMemcpyDeviceToDevice);
             }

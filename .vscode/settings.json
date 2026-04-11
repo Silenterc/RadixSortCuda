@@ -2,8 +2,18 @@
     "workbench.statusBar.visible": true,
     "cmake.options.statusBarVisibility": "icon",
     "cmake.ctest.testExplorerIntegrationEnabled": true,
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.generator": "Unix Makefiles",
     "cmake.configureSettings": {
-        "RADIX_ENABLE_TESTS": "ON"
+        "RADIX_ENABLE_TESTS": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+    },
+    "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+    "search.exclude": {
+        "**/build": true,
+        "**/build-tests": true,
+        "**/CMakeFiles": true
     },
     "cmake.options.advanced": {
         "configure": {

@@ -10,8 +10,8 @@ const char* FileLoader::widthDirectory(const DatasetWidth width) {
       return "u8";
     case DatasetWidth::U16:
       return "u16";
-    case DatasetWidth::U64:
-      return "u64";
+    case DatasetWidth::U32:
+      return "u32";
   }
   return "";
 }
@@ -114,9 +114,9 @@ std::uint64_t FileLoader::parseDatasetCount(const std::string& countTag) {
   return result;
 }
 
-std::uint64_t* FileLoader::loadFile(std::ifstream& stream, const std::uint64_t count) {
+std::uint32_t* FileLoader::loadFile(std::ifstream& stream, const std::uint64_t count) {
   if (count < 1 || !stream) return nullptr;
-  std::uint64_t* toBeRet = new std::uint64_t[count];
+  std::uint32_t* toBeRet = new std::uint32_t[count];
   char delim;
 
   for (std::uint64_t i = 0; i < count - 1; i++) {
@@ -132,7 +132,7 @@ std::uint64_t* FileLoader::loadFile(std::ifstream& stream, const std::uint64_t c
   return toBeRet;
 }
 
-std::uint64_t* FileLoader::loadDatasetFile(
+std::uint32_t* FileLoader::loadDatasetFile(
     const std::filesystem::path& datasetPath,
     const std::uint64_t valueCount) {
   if (valueCount == 0) {
@@ -147,7 +147,7 @@ std::uint64_t* FileLoader::loadDatasetFile(
   return loadFile(stream, valueCount);
 }
 
-std::uint64_t* FileLoader::loadDataset(
+std::uint32_t* FileLoader::loadDataset(
     const std::filesystem::path& rootDir,
     const DatasetSpec& spec) {
   if (spec.sampleIndex == 0) {

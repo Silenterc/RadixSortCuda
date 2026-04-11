@@ -217,6 +217,7 @@ namespace radix::detail
                     const auto digit = extractDigit(s_keys[local], shift);
 
                     // We are the first or the previous digit differs (we moved to a new bucket)
+                    // TODO: CHECK IF LOCAL == 0 IS OK
                     if (local == 0 || extractDigit(s_keys[local - 1], shift) != digit)
                     {
                         s_bucketStarts[digit] = static_cast<std::uint32_t>(local);

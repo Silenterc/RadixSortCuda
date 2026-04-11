@@ -1,11 +1,11 @@
 #include "numberGenerator.hpp"
 
-bool NumberGenerator::generate64bitToStream(
+bool NumberGenerator::generate32bitToStream(
     std::ofstream &stream, 
     uint64_t count, 
     char delimiter
 ) {
-    std::uniform_int_distribution<uint64_t> dist;
+    std::uniform_int_distribution<std::uint32_t> dist;
     return generateToStream(stream, count, [&](uint64_t) { return dist(engine); }, delimiter);
 }
 
@@ -14,7 +14,7 @@ bool NumberGenerator::generate16bitToStream(
     uint64_t count, 
     char delimiter
 ) {
-    std::uniform_int_distribution<uint64_t> dist(0, 0xFFFF);
+    std::uniform_int_distribution<std::uint32_t> dist(0, 0xFFFF);
     return generateToStream(stream, count, [&](uint64_t) { return dist(engine); }, delimiter);
 }
 
@@ -23,14 +23,14 @@ bool NumberGenerator::generate8bitToStream(
     uint64_t count, 
     char delimiter
 ) {
-    std::uniform_int_distribution<uint64_t> dist(0, 0xFF);
+    std::uniform_int_distribution<std::uint32_t> dist(0, 0xFF);
     return generateToStream(stream, count, [&](uint64_t) { return dist(engine); }, delimiter);
 }
 
 bool NumberGenerator::generateNearlySortedToStream(std::ofstream &stream, uint64_t count, char delimiter, uint64_t noiseMax) {
-    std::uniform_int_distribution<uint64_t> noise(0ULL, noiseMax);
+    std::uniform_int_distribution<std::uint32_t> noise(0U, static_cast<std::uint32_t>(noiseMax));
     auto gen = [&](uint64_t i)
-    { return i + noise(engine); };
+    { return static_cast<std::uint32_t>(i) + noise(engine); };
     return generateToStream(stream, count, gen, delimiter);
 }
 
@@ -42,8 +42,8 @@ bool NumberGenerator::generateHeavyHitterToStream(
 ) {
     std::bernoulli_distribution pickHot(0.9);
 
-    std::uniform_int_distribution<uint64_t> hot(0, numHotKeys - 1);
-    std::uniform_int_distribution<uint64_t> cold;
+    std::uniform_int_distribution<std::uint32_t> hot(0, static_cast<std::uint32_t>(numHotKeys - 1));
+    std::uniform_int_distribution<std::uint32_t> cold;
 
     auto gen = [&](uint64_t)
     { return pickHot(engine) ? hot(engine) : cold(engine); };

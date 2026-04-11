@@ -1,3 +1,4 @@
+#include <bit>
 #include <cstdint>
 #include <vector>
 
@@ -9,7 +10,7 @@ namespace {
      * Detects the amount of bits needed to store the biggest number in the arr (therefore each one)
      * f.e. for 0001 0100 returns 5
      */
-    int detectEndBit(std::uint64_t* data, std::uint64_t count) {
+    int detectEndBit(std::uint32_t* data, std::uint64_t count) {
         const auto maxValue = std::max_element(data, data + count);
         return std::bit_width(*maxValue);
     }
@@ -17,17 +18,17 @@ namespace {
 
 }
 
-void radixSortCpu(std::uint64_t* data, std::uint64_t count, int endBit) {
+void radixSortCpu(std::uint32_t* data, std::uint64_t count, int endBit) {
     if (!data || count < 1 || endBit < 1) return;
     // Each pass we use 8 bits
     constexpr int RADIX_BITS = 8;
     constexpr int RADIX = 256;
-    constexpr std::uint64_t MASK = RADIX - 1;
+    constexpr std::uint32_t MASK = RADIX - 1;
 
     std::uint64_t hist[RADIX];
-    std::uint64_t* in = data;
-    std::uint64_t* tmp = new std::uint64_t[count];
-    std::uint64_t* out = tmp;
+    std::uint32_t* in = data;
+    std::uint32_t* tmp = new std::uint32_t[count];
+    std::uint32_t* out = tmp;
     for (int shift = 0; shift < endBit; shift += RADIX_BITS) {
         // Compute the histogram according to last 8 bits
         std::fill(hist, hist + RADIX, 0);
@@ -65,7 +66,7 @@ void radixSortCpu(std::uint64_t* data, std::uint64_t count, int endBit) {
     return;
 }
 
-void radixSortCpu(std::uint64_t* data, std::uint64_t count) {
+void radixSortCpu(std::uint32_t* data, std::uint64_t count) {
     if (!data || count < 1 ) return;
     auto endBit = detectEndBit(data, count);
     radixSortCpu(data, count, endBit);

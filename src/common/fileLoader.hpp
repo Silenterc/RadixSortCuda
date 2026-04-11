@@ -9,7 +9,7 @@
 enum class DatasetWidth {
   U8,
   U16,
-  U64,
+  U32,
 };
 
 enum class DatasetDistribution {
@@ -27,7 +27,7 @@ struct DatasetSpec {
 
 class FileLoader {
   public:
-    std::uint64_t* loadDataset(
+    std::uint32_t* loadDataset(
         const std::filesystem::path& rootDir,
         const DatasetSpec& spec);
  
@@ -44,8 +44,8 @@ class FileLoader {
         const DatasetSpec& spec);
     static std::uint64_t parseDatasetCount(const std::string& countTag);
 
-    std::uint64_t* loadDatasetFile(
+    std::uint32_t* loadDatasetFile(
         const std::filesystem::path& datasetPath,
         std::uint64_t valueCount);
-    std::uint64_t* loadFile(std::ifstream& stream, std::uint64_t count);
+    std::uint32_t* loadFile(std::ifstream& stream, std::uint64_t count);
 };

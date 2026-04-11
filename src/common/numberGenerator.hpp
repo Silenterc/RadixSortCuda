@@ -19,7 +19,7 @@ class NumberGenerator {
             char delimiter = ';'
         );
 
-        bool generate64bitToStream(
+        bool generate32bitToStream(
             std::ofstream &stream, 
             uint64_t count, 
             char delimiter = ';'
@@ -46,7 +46,7 @@ class NumberGenerator {
 
         /**
          * A lot of duplicate elements, difficult for Radix Sort
-         * 90% elements come from numHotKeys distinct values, 10% are random 64-bit values
+         * 90% elements come from numHotKeys distinct values, 10% are random 32-bit values
          */
         bool generateHeavyHitterToStream(
             std::ofstream &stream, 

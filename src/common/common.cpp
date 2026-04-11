@@ -35,8 +35,8 @@ bool generateNumberDatasets(
 
   for (std::size_t i = 1; i <= filesPerType; ++i) {
     {
-      std::ofstream stream(std::filesystem::path(outputDir) / makeFileName("u64", i));
-      if (!stream || !generator.generate64bitToStream(stream, valuesPerFile)) {
+      std::ofstream stream(std::filesystem::path(outputDir) / makeFileName("u32", i));
+      if (!stream || !generator.generate32bitToStream(stream, valuesPerFile)) {
         return false;
       }
     }
@@ -86,7 +86,7 @@ bool generateAllDatasets(const std::string& rootDir) {
 
   constexpr std::size_t samplesPerCount = 10;
   const std::array<WidthSpec, 3> widthSpecs = {{
-      {"u64", 64},
+      {"u32", 32},
       {"u16", 16},
       {"u8", 8},
   }};
@@ -130,8 +130,8 @@ bool generateAllDatasets(const std::string& rootDir) {
         {
           std::ofstream stream(uniformDir / fileName);
           bool ok = false;
-          if (widthSpec.bits == 64) {
-            ok = generator.generate64bitToStream(stream, countSpec.value);
+          if (widthSpec.bits == 32) {
+            ok = generator.generate32bitToStream(stream, countSpec.value);
           } else if (widthSpec.bits == 16) {
             ok = generator.generate16bitToStream(stream, countSpec.value);
           } else {
