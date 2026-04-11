@@ -10,24 +10,23 @@ namespace radix::detail
     namespace
     {
 
-        __device__
-            std::uint32_t
-            extractDigit(std::uint32_t key, int shift)
+        __device__ std::uint32_t extractDigit(std::uint32_t key, int shift)
         {
             return (key >> shift) & (Config::kRadix - 1u);
         }
 
         __device__ unsigned int extractDigitBit(std::uint32_t key, int shift, int bitInDigit)
         {
+            // The bitInDigits are extracted from the digit in this order: 3 2 1 0
             return (extractDigit(key, shift) >> bitInDigit) & 1u;
         }
 
-        __device__ std::size_t threadBaseIndex()
+        __device__ std::size_t localThreadBaseIndex()
         {
             return static_cast<std::size_t>(threadIdx.x) * Config::kItemsPerThread;
         }
 
-        __device__ std::size_t blockBaseIndex()
+        __device__ std::size_t globalBlockBaseIndex()
         {
             return static_cast<std::size_t>(blockIdx.x) * Config::kItemsPerBlock;
         }
@@ -35,17 +34,17 @@ namespace radix::detail
         __device__ void loadBlockDataToShared(
             const std::uint32_t *d_in,
             std::uint32_t *s_keys,
-            std::size_t validCount)
+            std::size_t maxCount)
         {
-            const auto threadBase = threadBaseIndex();
-            const auto blockBase = blockBaseIndex();
+            const auto localThreadBase = localThreadBaseIndex();
+            const auto globalBlockBase = globalBlockBaseIndex();
 
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = threadBase + item;
-                if (local < validCount)
+                const auto local = localThreadBase + item;
+                if (local < maxCount)
                 {
-                    s_keys[local] = d_in[blockBase + static_cast<std::size_t>(local)];
+                    s_keys[local] = d_in[globalBlockBase + static_cast<std::size_t>(local)];
                 }
             }
 
@@ -53,22 +52,22 @@ namespace radix::detail
         }
 
         __device__ void storeBlockDataFromShared(
-            const std::uint32_t *current,
+            const std::uint32_t *s_currentKeys,
             const std::uint32_t *s_counts,
             std::uint32_t *d_stage,
             std::uint32_t *d_bucketCounts,
-            std::size_t validCount)
+            std::size_t maxCount)
         {
-            const auto threadBase = threadBaseIndex();
-            const auto blockBase = blockBaseIndex();
+            const auto localThreadBase = localThreadBaseIndex();
+            const auto globalBlockBase = globalBlockBaseIndex();
 
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
                 // Store the digits
-                const auto local = threadBase + item;
-                if (local < validCount)
+                const size_t local = localThreadBase + item;
+                if (local < maxCount)
                 {
-                    d_stage[blockBase + static_cast<std::size_t>(local)] = current[local];
+                    d_stage[globalBlockBase + local] = s_currentKeys[local];
                 }
             }
 
@@ -82,33 +81,33 @@ namespace radix::detail
             }
         }
 
+        // Sorts the keys by 1 bit
         __device__ void stableSplitByBit(
-            std::uint32_t *inputKeys,
-            std::uint32_t *outputKeys,
-            std::size_t validCount,
+            std::uint32_t *s_inputKeys,
+            std::uint32_t *s_outputKeys,
+            std::size_t maxCount,
             int shift,
             int bitInDigit,
-            typename cub::BlockScan<unsigned int, Config::kBlockThreads>::TempStorage &s_blockScanTemp,
+            typename cub::BlockScan<unsigned int, Config::kThreadsPerBlock>::TempStorage &s_blockScanTemp,
             unsigned int &s_falseTotal)
         {
-            const auto threadBase = threadBaseIndex();
+            const auto localThreadBase = localThreadBaseIndex();
 
             // One predicate per thread-owned item.
             unsigned int threadPred[Config::kItemsPerThread];
             unsigned int threadScan[Config::kItemsPerThread];
 
-            // Build predicates for this bit of the current radix digit.
+            // Build predicates for this bit of the s_currentKeys radix digit.
             // pred = 0 -> goes to front
             // pred = 1 -> goes after all zeros
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = threadBase + item;
+                const auto local = localThreadBase + item;
 
-                if (local < validCount)
+                if (local < maxCount)
                 {
-                    threadPred[item] = extractDigitBit(inputKeys[local], shift, bitInDigit);
-                }
-                else
+                    threadPred[item] = extractDigitBit(s_inputKeys[local], shift, bitInDigit);
+                } else
                 {
                     // For the partial last block we do not want any behaviour
                     threadPred[item] = 0u;
@@ -121,14 +120,14 @@ namespace radix::detail
             // threadScan[item] = number of earlier items with pred == 1
             // blockTrueTotal = total number of items with pred == 1
             // Works ACROSS the block
-            cub::BlockScan<unsigned int, Config::kBlockThreads>(s_blockScanTemp).ExclusiveSum(threadPred, threadScan, blockTrueTotal);
+            cub::BlockScan<unsigned int, Config::kThreadsPerBlock>(s_blockScanTemp).ExclusiveSum(threadPred, threadScan, blockTrueTotal);
 
             __syncthreads();
 
             // Master computes the total of false predicates
             if (threadIdx.x == 0)
             {
-                s_falseTotal = static_cast<unsigned int>(validCount) - blockTrueTotal;
+                s_falseTotal = static_cast<unsigned int>(maxCount) - blockTrueTotal;
             }
 
             __syncthreads();
@@ -137,16 +136,16 @@ namespace radix::detail
             // 0s first and 1s second
             for (size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = threadBase + item;
+                const auto local = localThreadBase + item;
 
-                if (local < validCount)
+                if (local < maxCount)
                 {
                     unsigned int trueBefore = threadScan[item];
                     unsigned int rank = 0;
 
                     if (threadPred[item])
                     {
-                        // I amt he next 1 in line
+                        // I am the next 1 in line
                         rank = s_falseTotal + trueBefore;
                     }
                     else
@@ -155,10 +154,9 @@ namespace radix::detail
                         rank = static_cast<unsigned int>(local - trueBefore);
                     }
 
-                    outputKeys[rank] = inputKeys[local];
+                    s_outputKeys[rank] = s_inputKeys[local];
                 }
             }
-
             __syncthreads();
         }
 
@@ -173,21 +171,22 @@ namespace radix::detail
             __syncthreads();
         }
 
+        // Calculates a block-wise histogram
         __device__ void computeCounts(
-            const std::uint32_t *current,
+            const std::uint32_t *s_currentKeys,
             std::uint32_t *s_counts,
             int shift,
-            std::size_t validCount)
+            std::size_t maxCount)
         {
-            const auto threadBase = threadBaseIndex();
+            const auto localThreadBase = localThreadBaseIndex();
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = threadBase + item;
+                const auto local = localThreadBase + item;
 
-                if (local < validCount)
+                if (local < maxCount)
                 {
-                    const auto currDigit = extractDigit(current[local], shift);
-                    // TODO: THIS ISNT THE MOST PERFORMANT, REVISIT
+                    const auto currDigit = extractDigit(s_currentKeys[local], shift);
+                    // This isnt the most performant (high contention), revisit a better histogram calculation approach
                     atomicAdd(&s_counts[currDigit], 1u);
                 }
             }
@@ -197,27 +196,26 @@ namespace radix::detail
         __device__ void computeLocalBucketStartsFromSortedBlock(
             const std::uint32_t *s_keys,
             std::uint32_t *s_bucketStarts,
-            std::size_t validCount,
+            std::size_t maxCount,
             int shift)
         {
             if (threadIdx.x < Config::kRadix)
             {
-                // Initialize it with a sentinel - validCount is one higher than the possible indices
+                // Initialize it with a sentinel - maxCount is one higher than the possible indices
                 // Means we havent found the bucket yet
-                s_bucketStarts[threadIdx.x] = static_cast<std::uint32_t>(validCount);
+                s_bucketStarts[threadIdx.x] = static_cast<std::uint32_t>(maxCount);
             }
             __syncthreads();
 
-            const auto threadBase = threadBaseIndex();
+            const auto localThreadBase = localThreadBaseIndex();
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = threadBase + item;
-                if (local < validCount)
+                const auto local = localThreadBase + item;
+                if (local < maxCount)
                 {
                     const auto digit = extractDigit(s_keys[local], shift);
 
                     // We are the first or the previous digit differs (we moved to a new bucket)
-                    // TODO: CHECK IF LOCAL == 0 IS OK
                     if (local == 0 || extractDigit(s_keys[local - 1], shift) != digit)
                     {
                         s_bucketStarts[digit] = static_cast<std::uint32_t>(local);
@@ -232,14 +230,14 @@ namespace radix::detail
             const std::uint32_t *s_bucketStarts,
             const std::uint32_t *d_bucketStarts,
             std::uint32_t *d_out,
-            std::size_t validCount,
+            std::size_t maxCount,
             int shift)
         {
-            const auto threadBase = threadBaseIndex();
+            const auto localThreadBase = localThreadBaseIndex();
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = threadBase + item;
-                if (local < validCount)
+                const auto local = localThreadBase + item;
+                if (local < maxCount)
                 {
                     const auto key = s_keys[local];
                     const auto digit = extractDigit(key, shift);
@@ -248,17 +246,14 @@ namespace radix::detail
                     // Where this element sits inside its own bucket within the curr block
                     // f.e. [0 0 3 5 5] -> b0 starts at 0, b3 starts at 2, b5 starts at 3
                     // So 0 has indices 0,1, 3 has 2 and 5 has 3,4
-                    const auto localRank =
-                        static_cast<std::uint32_t>(local) - localBucketStart;
+                    const auto localRank = local - localBucketStart;
 
                     // Get the start index in our Column Major Ordered global bucket starts arr
-                    const auto globalBucketStartIndex =
-                        static_cast<std::size_t>(digit) * gridDim.x + blockIdx.x;
-                    const auto globalBucketStart =
-                        d_bucketStarts[globalBucketStartIndex];
+                    // digit * numBlocks + blockIndex
+                    const auto globalBucketStartIndex = static_cast<std::size_t>(digit) * gridDim.x + blockIdx.x;
+                    const auto globalBucketStart = d_bucketStarts[globalBucketStartIndex];
                     // Move the global index by our local one to get the correct pos
-                    const auto globalIndex =
-                        static_cast<std::size_t>(globalBucketStart) + localRank;
+                    const auto globalIndex = static_cast<std::size_t>(globalBucketStart) + localRank;
 
                     d_out[globalIndex] = key;
                 }
@@ -279,58 +274,61 @@ namespace radix::detail
         // Temporary buffer for one split pass.
         __shared__ std::uint32_t s_temp[Config::kItemsPerBlock];
 
-        // Number of zeros in the current split pass.
+        // Number of zeros in the s_currentKeys split pass.
         __shared__ unsigned int s_falseTotal;
 
         // Temporary shared memory for CUB block scan.
-        __shared__ typename cub::BlockScan<unsigned int, Config::kBlockThreads>::TempStorage s_blockScanTemp;
+        __shared__ typename cub::BlockScan<unsigned int, Config::kThreadsPerBlock>::TempStorage s_blockScanTemp;
 
         // Which block does my thread belong to/start from
-        const std::size_t blockBase = blockBaseIndex();
+        const std::size_t globalBlockBase = globalBlockBaseIndex();
 
-        if (blockBase >= count)
+        if (globalBlockBase >= count)
             return;
 
-        size_t validCount = count - blockBase;
+        // Max count of items in the s_currentKeys block
+        size_t maxCount = count - globalBlockBase;
         // If we have an incomplete block (last one), we use its count, otherwise its full
         // So f.e. if the last count is 567 elements and itemsPerBlock are 1024
-        if (validCount > Config::kItemsPerBlock)
+        // Usually tho we just cut off f.e. 5000 remaining elements into ItemsPerBlock
+        if (maxCount > Config::kItemsPerBlock)
         {
-            validCount = Config::kItemsPerBlock;
+            maxCount = Config::kItemsPerBlock;
         }
 
         // Load this blocks chunk into shared memory in parallel by each thread
-        loadBlockDataToShared(d_in, s_keys, validCount);
+        loadBlockDataToShared(d_in, s_keys, maxCount);
 
-        std::uint32_t *current = s_keys;
-        std::uint32_t *next = s_temp;
+        std::uint32_t *s_currentKeys = s_keys;
+        std::uint32_t *s_nextKeys = s_temp;
 
         for (int bitInDigit = 0; bitInDigit < Config::kBitsPerPass; ++bitInDigit)
         {
+            // Sort by 1 bit, from least significant to most - LSD
             stableSplitByBit(
-                current,
-                next,
-                validCount,
+                s_currentKeys,
+                s_nextKeys,
+                maxCount,
                 shift,
                 bitInDigit,
                 s_blockScanTemp,
                 s_falseTotal);
 
             // Swap pointers
-            std::uint32_t *tmp = current;
-            current = next;
-            next = tmp;
+            std::uint32_t *tmp = s_currentKeys;
+            s_currentKeys = s_nextKeys;
+            s_nextKeys = tmp;
         }
 
-        // Counts array for the current block (16 slots)
+        // Counts array for the currentKeys block (16 slots)
         __shared__ std::uint32_t s_counts[Config::kRadix];
 
         initializeSharedCounts(s_counts);
 
         // Compute counts
-        computeCounts(current, s_counts, shift, validCount);
+        computeCounts(s_currentKeys, s_counts, shift, maxCount);
 
-        storeBlockDataFromShared(current, s_counts, d_stage, d_bucketCounts, validCount);
+        storeBlockDataFromShared(s_currentKeys, s_counts, d_stage, d_bucketCounts, maxCount);
     }
 
     __global__ void globalScatterKernel(
@@ -343,24 +341,23 @@ namespace radix::detail
         __shared__ std::uint32_t s_keys[Config::kItemsPerBlock];
         __shared__ std::uint32_t s_bucketStarts[Config::kRadix];
 
-        const std::size_t blockBase = blockBaseIndex();
-        if (blockBase >= count)
-            return;
+        const std::size_t globalBlockBase = globalBlockBaseIndex();
+        if (globalBlockBase >= count) return;
 
         // If we have an incomplete block (last one), we use its count, otherwise its full
-        // So f.e. if the last count is 567 elements and itemsPerBlock are 1024
-        std::size_t validCount = count - blockBase;
-        if (validCount > Config::kItemsPerBlock)
+        // So f.e. if the last count is 567 elements and itemsPerBlock are 1024...
+        std::size_t maxCount = count - globalBlockBase;
+        if (maxCount > Config::kItemsPerBlock)
         {
-            validCount = Config::kItemsPerBlock;
+            maxCount = Config::kItemsPerBlock;
         }
 
-        loadBlockDataToShared(d_stage, s_keys, validCount);
+        loadBlockDataToShared(d_stage, s_keys, maxCount);
 
         computeLocalBucketStartsFromSortedBlock(
             s_keys,
             s_bucketStarts,
-            validCount,
+            maxCount,
             shift);
 
         scatterBlockDataToGlobal(
@@ -368,7 +365,7 @@ namespace radix::detail
             s_bucketStarts,
             d_bucketStarts,
             d_out,
-            validCount,
+            maxCount,
             shift);
     }
 }

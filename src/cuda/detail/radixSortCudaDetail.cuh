@@ -8,9 +8,9 @@ namespace radix::detail {
     struct Config {
         static constexpr int kBitsPerPass = 4; // How many bits we compare/process each pass
         static constexpr int kRadix = 1 << kBitsPerPass; // 16, how many buckets
-        static constexpr int kBlockThreads = 256; // How many threads inside a block
+        static constexpr int kThreadsPerBlock = 256; // How many threads inside a block
         static constexpr int kItemsPerThread = 4; // How many items/keys inside a thread
-        static constexpr int kItemsPerBlock = kBlockThreads * kItemsPerThread; // How many items/keys inside 1 block
+        static constexpr int kItemsPerBlock = kThreadsPerBlock * kItemsPerThread; // How many items/keys inside 1 block
     };
 
     struct DeviceBuffers {

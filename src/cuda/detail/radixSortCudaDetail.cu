@@ -71,8 +71,8 @@ namespace radix::detail {
             // Separate the pass stages
             for (int shift = 0; shift < 32; shift += Config::kBitsPerPass) {
                 // 1. Launch local-sort kernel into buffers.d_stage
-                // 2. Launch per-block bucket counts kernel
-                blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
+                // 2. Launch per-block bucket counts (histogram) kernel
+                blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
                     current, buffers.d_stage, buffers.d_bucketCounts, count, shift
                 );
 
@@ -80,7 +80,7 @@ namespace radix::detail {
                 prefixSumBucketCounts(buffers);
 
                 // 4. Scatter into final pass positions in buffers.d_out
-                globalScatterKernel<<<buffers.numBlocks, Config::kBlockThreads>>>(
+                globalScatterKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
                     buffers.d_stage, buffers.d_bucketStarts, buffers.d_out, count, shift
                 );
 

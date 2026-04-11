@@ -127,7 +127,7 @@ bool runKernelCase(
 
     if (ok)
     {
-        radix::detail::blockLocalSortAndComputeCountsKernel<<<numBlocks, radix::detail::Config::kBlockThreads>>>(
+        radix::detail::blockLocalSortAndComputeCountsKernel<<<numBlocks, radix::detail::Config::kThreadsPerBlock>>>(
             d_input,
             d_output,
             d_bucketCounts,
