@@ -40,10 +40,13 @@ SUMMARY_HEADERS = [
     "cuda_median_ms",
     "cuda_mean_ms",
     "cuda_max_ms",
-    "speedup_min",
-    "speedup_median",
-    "speedup_mean",
-    "speedup_max",
+    "cub_min_ms",
+    "cub_median_ms",
+    "cub_mean_ms",
+    "cub_max_ms",
+    "cuda_vs_cpu_speedup",
+    "cub_vs_cpu_speedup",
+    "cuda_vs_cub_ratio",
 ]
 DEFAULTS = {
     "explore": {
@@ -53,7 +56,7 @@ DEFAULTS = {
         "samples": 1,
         "runs": 3,
         "warmup": 1,
-        "impls": ["cpu", "cuda"],
+        "impls": ["cpu", "cuda", "cub"],
     },
     "stability": {
         "widths": ["u32"],
@@ -62,7 +65,7 @@ DEFAULTS = {
         "samples": 5,
         "runs": 5,
         "warmup": 1,
-        "impls": ["cpu", "cuda"],
+        "impls": ["cpu", "cuda", "cub"],
     },
     "final": {
         "widths": ["u8", "u16", "u32"],
@@ -71,7 +74,7 @@ DEFAULTS = {
         "samples": 10,
         "runs": 5,
         "warmup": 1,
-        "impls": ["cpu", "cuda"],
+        "impls": ["cpu", "cuda", "cub"],
     },
 }
 
@@ -144,7 +147,7 @@ def ensure_build(root: Path, build_dir: Path) -> None:
         check=True,
     )
     subprocess.run(
-        ["cmake", "--build", str(build_dir), "--target", "radix_seq", "radix_cuda", "-j"],
+        ["cmake", "--build", str(build_dir), "--target", "radix_seq", "radix_cuda", "radix_cub", "-j"],
         check=True,
     )
 
@@ -154,6 +157,8 @@ def binary_path(build_dir: Path, impl: str) -> Path:
         return build_dir / "radix_seq"
     if impl == "cuda":
         return build_dir / "radix_cuda"
+    if impl == "cub":
+        return build_dir / "radix_cub"
     raise ValueError(f"Unsupported implementation: {impl}")
 
 
@@ -174,7 +179,7 @@ def build_cases(args: argparse.Namespace) -> list[BenchmarkCase]:
         raise ValueError("No implementations were selected")
 
     for impl in impls:
-        if impl not in {"cpu", "cuda"}:
+        if impl not in {"cpu", "cuda", "cub"}:
             raise ValueError(f"Unsupported implementation: {impl}")
 
     return [
@@ -234,10 +239,22 @@ def write_raw_csv(path: Path, rows: Iterable[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def safe_speedup(cpu_value: float, cuda_value: float) -> str:
-    if cuda_value == 0.0:
+def safe_ratio(numerator: float | None, denominator: float | None) -> str:
+    if numerator is None or denominator is None or denominator == 0.0:
         return ""
-    return f"{cpu_value / cuda_value:.6f}"
+    return f"{numerator / denominator:.6f}"
+
+
+def metric_value(row: dict[str, str] | None, name: str) -> str:
+    if row is None:
+        return ""
+    return row[name]
+
+
+def metric_float(row: dict[str, str] | None, name: str) -> float | None:
+    if row is None:
+        return None
+    return float(row[name])
 
 
 def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
@@ -255,17 +272,11 @@ def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
             pair = grouped[key]
             cpu_row = pair.get("cpu")
             cuda_row = pair.get("cuda")
-            if cpu_row is None or cuda_row is None:
-                continue
+            cub_row = pair.get("cub")
 
-            cpu_min = float(cpu_row["min_ms"])
-            cpu_median = float(cpu_row["median_ms"])
-            cpu_mean = float(cpu_row["mean_ms"])
-            cpu_max = float(cpu_row["max_ms"])
-            cuda_min = float(cuda_row["min_ms"])
-            cuda_median = float(cuda_row["median_ms"])
-            cuda_mean = float(cuda_row["mean_ms"])
-            cuda_max = float(cuda_row["max_ms"])
+            cpu_median = metric_float(cpu_row, "median_ms")
+            cuda_median = metric_float(cuda_row, "median_ms")
+            cub_median = metric_float(cub_row, "median_ms")
 
             writer.writerow(
                 {
@@ -273,20 +284,23 @@ def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
                     "distribution": key[1],
                     "count": key[2],
                     "sample": key[3],
-                    "runs": cpu_row["runs"],
-                    "warmup": cpu_row["warmup"],
-                    "cpu_min_ms": cpu_row["min_ms"],
-                    "cpu_median_ms": cpu_row["median_ms"],
-                    "cpu_mean_ms": cpu_row["mean_ms"],
-                    "cpu_max_ms": cpu_row["max_ms"],
-                    "cuda_min_ms": cuda_row["min_ms"],
-                    "cuda_median_ms": cuda_row["median_ms"],
-                    "cuda_mean_ms": cuda_row["mean_ms"],
-                    "cuda_max_ms": cuda_row["max_ms"],
-                    "speedup_min": safe_speedup(cpu_min, cuda_min),
-                    "speedup_median": safe_speedup(cpu_median, cuda_median),
-                    "speedup_mean": safe_speedup(cpu_mean, cuda_mean),
-                    "speedup_max": safe_speedup(cpu_max, cuda_max),
+                    "runs": metric_value(cpu_row or cuda_row or cub_row, "runs"),
+                    "warmup": metric_value(cpu_row or cuda_row or cub_row, "warmup"),
+                    "cpu_min_ms": metric_value(cpu_row, "min_ms"),
+                    "cpu_median_ms": metric_value(cpu_row, "median_ms"),
+                    "cpu_mean_ms": metric_value(cpu_row, "mean_ms"),
+                    "cpu_max_ms": metric_value(cpu_row, "max_ms"),
+                    "cuda_min_ms": metric_value(cuda_row, "min_ms"),
+                    "cuda_median_ms": metric_value(cuda_row, "median_ms"),
+                    "cuda_mean_ms": metric_value(cuda_row, "mean_ms"),
+                    "cuda_max_ms": metric_value(cuda_row, "max_ms"),
+                    "cub_min_ms": metric_value(cub_row, "min_ms"),
+                    "cub_median_ms": metric_value(cub_row, "median_ms"),
+                    "cub_mean_ms": metric_value(cub_row, "mean_ms"),
+                    "cub_max_ms": metric_value(cub_row, "max_ms"),
+                    "cuda_vs_cpu_speedup": safe_ratio(cpu_median, cuda_median),
+                    "cub_vs_cpu_speedup": safe_ratio(cpu_median, cub_median),
+                    "cuda_vs_cub_ratio": safe_ratio(cuda_median, cub_median),
                 }
             )
 

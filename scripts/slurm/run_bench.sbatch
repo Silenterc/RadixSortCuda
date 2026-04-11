@@ -12,4 +12,4 @@ set -euo pipefail
 PROJECT_ROOT="${SLURM_SUBMIT_DIR}"
 cd "${PROJECT_ROOT}"
 
-srun python3 scripts/bench.py explore
+srun python3 scripts/bench.py final
