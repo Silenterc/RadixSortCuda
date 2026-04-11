@@ -13,4 +13,4 @@ BUILD_DIR="${PROJECT_ROOT}/build"
 cmake -S "${PROJECT_ROOT}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
 cmake --build "${BUILD_DIR}" --target radix_seq -j
 
-srun "${BUILD_DIR}/radix_seq" 1000000
+srun "${BUILD_DIR}/radix_seq" --width u32 --distribution uniform --count n1000000 --sample 1 --runs 5 --warmup 1
