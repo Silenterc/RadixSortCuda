@@ -18,6 +18,7 @@ namespace radix::detail {
         std::uint32_t* d_out = nullptr; // pass output
 
         std::uint32_t* d_bucketCounts = nullptr; // [kRadix * numBlocks], column-major
+        std::uint32_t* d_localBucketStarts = nullptr; // [kRadix * numBlocks], column-major local starts
         std::uint32_t* d_bucketStarts = nullptr; // [kRadix * numBlocks], scanned counts (offsets)
 
         void* d_scanTemp = nullptr;

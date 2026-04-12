@@ -95,6 +95,7 @@ bool runKernelCase(
     std::uint32_t* d_input = nullptr;
     std::uint32_t* d_output = nullptr;
     std::uint32_t* d_bucketCounts = nullptr;
+    std::uint32_t* d_localBucketStarts = nullptr;
     const std::size_t bytes = input.size() * sizeof(std::uint32_t);
     const std::size_t numBlocks =
         (input.size() + radix::detail::Config::kItemsPerBlock - 1) /
@@ -116,6 +117,13 @@ bool runKernelCase(
         cudaFree(d_input);
         return false;
     }
+    if (!checkCuda(cudaMalloc(&d_localBucketStarts, bucketCountsBytes), "cudaMalloc(d_localBucketStarts)"))
+    {
+        cudaFree(d_bucketCounts);
+        cudaFree(d_output);
+        cudaFree(d_input);
+        return false;
+    }
 
     bool ok = true;
     if (!checkCuda(
@@ -131,6 +139,7 @@ bool runKernelCase(
             d_input,
             d_output,
             d_bucketCounts,
+            d_localBucketStarts,
             input.size(),
             shift);
 
@@ -163,6 +172,7 @@ bool runKernelCase(
         ok = false;
     }
 
+    cudaFree(d_localBucketStarts);
     cudaFree(d_bucketCounts);
     cudaFree(d_output);
     cudaFree(d_input);

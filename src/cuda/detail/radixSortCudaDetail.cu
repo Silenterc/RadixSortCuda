@@ -31,6 +31,7 @@ namespace radix::detail {
         cudaMalloc(&buffers.d_out, elementBytes);
 
         cudaMalloc(&buffers.d_bucketCounts, metadataBytes);
+        cudaMalloc(&buffers.d_localBucketStarts, metadataBytes);
         cudaMalloc(&buffers.d_bucketStarts, metadataBytes);
 
         cub::DeviceScan::ExclusiveSum(
@@ -46,6 +47,7 @@ namespace radix::detail {
     void freeDeviceBuffers(DeviceBuffers& buffers) {
         cudaFree(buffers.d_scanTemp);
         cudaFree(buffers.d_bucketStarts);
+        cudaFree(buffers.d_localBucketStarts);
         cudaFree(buffers.d_bucketCounts);
         cudaFree(buffers.d_out);
         cudaFree(buffers.d_stage);
@@ -73,7 +75,7 @@ namespace radix::detail {
                 // 1. Launch local-sort kernel into buffers.d_stage
                 // 2. Launch per-block bucket counts (histogram) kernel
                 blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
-                    current, buffers.d_stage, buffers.d_bucketCounts, count, shift
+                    current, buffers.d_stage, buffers.d_bucketCounts, buffers.d_localBucketStarts, count, shift
                 );
 
                 // 3. Prefix-sum the flattened [bucket][block] table
@@ -81,7 +83,7 @@ namespace radix::detail {
 
                 // 4. Scatter into final pass positions in buffers.d_out
                 globalScatterKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
-                    buffers.d_stage, buffers.d_bucketStarts, buffers.d_out, count, shift
+                    buffers.d_stage, buffers.d_localBucketStarts, buffers.d_bucketStarts, buffers.d_out, count, shift
                 );
 
                 current = buffers.d_out;

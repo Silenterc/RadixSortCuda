@@ -53,9 +53,11 @@ namespace radix::detail
 
         __device__ void storeBlockDataFromShared(
             const std::uint32_t *s_currentKeys,
+            const std::uint32_t *s_bucketStarts,
             const std::uint32_t *s_counts,
             std::uint32_t *d_stage,
             std::uint32_t *d_bucketCounts,
+            std::uint32_t *d_localBucketStarts,
             std::size_t maxCount)
         {
             const auto localThreadBase = localThreadBaseIndex();
@@ -78,7 +80,21 @@ namespace radix::detail
                 // bucket * numBlocks + blockIndex
                 const auto cmoIndex = currBucket * gridDim.x + blockIdx.x;
                 d_bucketCounts[cmoIndex] = s_counts[currBucket];
+                d_localBucketStarts[cmoIndex] = s_bucketStarts[currBucket];
             }
+        }
+
+        __device__ void loadBucketStartsToShared(
+            const std::uint32_t *d_localBucketStarts,
+            std::uint32_t *s_bucketStarts)
+        {
+            if (threadIdx.x < Config::kRadix)
+            {
+                const auto currBucket = threadIdx.x;
+                const auto cmoIndex = currBucket * gridDim.x + blockIdx.x;
+                s_bucketStarts[currBucket] = d_localBucketStarts[cmoIndex];
+            }
+            __syncthreads();
         }
 
         // Sorts the keys by 1 bit
@@ -107,7 +123,8 @@ namespace radix::detail
                 if (local < maxCount)
                 {
                     threadPred[item] = extractDigitBit(s_inputKeys[local], shift, bitInDigit);
-                } else
+                }
+                else
                 {
                     // For the partial last block we do not want any behaviour
                     threadPred[item] = 0u;
@@ -171,51 +188,38 @@ namespace radix::detail
             __syncthreads();
         }
 
-        // Calculates a block-wise histogram
+        // Converts bucket starts from the sorted block into per-bucket counts.
         __device__ void computeCounts(
-            const std::uint32_t *s_currentKeys,
+            const std::uint32_t *s_bucketStarts,
             std::uint32_t *s_counts,
-            int shift,
             std::size_t maxCount)
         {
-            constexpr size_t warpSize = 32;
-            const auto localThreadBase = localThreadBaseIndex();
-            constexpr size_t numOfWarps = Config::kThreadsPerBlock / warpSize;
-            const auto warpGroupId = threadIdx.x / warpSize;
-            const auto localThreadWarpId = threadIdx.x % warpSize;
+            auto localThreadId = threadIdx.x;
 
-            __shared__ std::uint32_t s_warpCounts[numOfWarps][Config::kRadix];
-
-            // !!! Since a warp is 32, the maximum radix can also be 32 -> 2^5
-            if (localThreadWarpId < Config::kRadix) 
+            // Each thread gets one bucket and computes the count for it
+            if (localThreadId < Config::kRadix)
             {
-                s_warpCounts[warpGroupId][localThreadWarpId] = 0;
-            }
-            __syncwarp();
-
-            // Create per-warp local histograms
-            for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
-            {
-                const auto local = localThreadBase + item;
-
-                if (local < maxCount)
+                auto start = s_bucketStarts[localThreadId];
+                if (start == maxCount)
                 {
-                    const auto currDigit = extractDigit(s_currentKeys[local], shift);
-                    atomicAdd(&s_warpCounts[warpGroupId][currDigit], 1u);
+                    // There is no start for this bucket (sentinel), so its count is 0
+                    s_counts[localThreadId] = 0;
+                } else {
+                    std::uint32_t nextStart = maxCount;
+
+                    // Find the next start
+                    for (auto i = localThreadId + 1; i < Config::kRadix; ++i)
+                    {
+                        auto currStart = s_bucketStarts[i];
+                        // If we have a valid entry, we use it
+                        if (currStart != maxCount)
+                        {
+                            nextStart = currStart;
+                            break;
+                        }
+                    }
+                    s_counts[localThreadId] = nextStart - start;
                 }
-            }
-            __syncthreads();
-            
-            // Merge those histograms, each thread gets its own radix lane
-            // Thread 0 sums all the 0 counts, t1 sums the 1s ...
-            if (threadIdx.x < Config::kRadix)
-            {
-                std::uint32_t sum = 0;
-                for (size_t warp = 0; warp < numOfWarps; ++warp) 
-                {
-                    sum += s_warpCounts[warp][threadIdx.x];
-                }
-                s_counts[threadIdx.x] = sum;
             }
             __syncthreads();
         }
@@ -292,6 +296,7 @@ namespace radix::detail
         const std::uint32_t *d_in,
         std::uint32_t *d_stage,
         std::uint32_t *d_bucketCounts,
+        std::uint32_t *d_localBucketStarts,
         std::size_t count,
         int shift)
     {
@@ -350,16 +355,32 @@ namespace radix::detail
         // Counts array for the currentKeys block (16 slots)
         __shared__ std::uint32_t s_counts[Config::kRadix];
 
-        // Unneeded: initializeSharedCounts(s_counts);
+        // Offsets/Starts array for the currentKeys block
+        __shared__ std::uint32_t s_bucketStarts[Config::kRadix];
 
-        // Compute counts
-        computeCounts(s_currentKeys, s_counts, shift, maxCount);
+        // Compute starts/offsets from the final digit-sorted shared buffer
+        computeLocalBucketStartsFromSortedBlock(
+            s_currentKeys,
+            s_bucketStarts,
+            maxCount,
+            shift);
 
-        storeBlockDataFromShared(s_currentKeys, s_counts, d_stage, d_bucketCounts, maxCount);
+        // Compute counts from those starts
+        computeCounts(s_bucketStarts, s_counts, maxCount);
+
+        storeBlockDataFromShared(
+            s_currentKeys,
+            s_bucketStarts,
+            s_counts,
+            d_stage,
+            d_bucketCounts,
+            d_localBucketStarts,
+            maxCount);
     }
 
     __global__ void globalScatterKernel(
         const std::uint32_t *d_stage,
+        const std::uint32_t *d_localBucketStarts,
         const std::uint32_t *d_bucketStarts,
         std::uint32_t *d_out,
         std::size_t count,
@@ -369,7 +390,8 @@ namespace radix::detail
         __shared__ std::uint32_t s_bucketStarts[Config::kRadix];
 
         const std::size_t globalBlockBase = globalBlockBaseIndex();
-        if (globalBlockBase >= count) return;
+        if (globalBlockBase >= count)
+            return;
 
         // If we have an incomplete block (last one), we use its count, otherwise its full
         // So f.e. if the last count is 567 elements and itemsPerBlock are 1024...
@@ -380,12 +402,7 @@ namespace radix::detail
         }
 
         loadBlockDataToShared(d_stage, s_keys, maxCount);
-
-        computeLocalBucketStartsFromSortedBlock(
-            s_keys,
-            s_bucketStarts,
-            maxCount,
-            shift);
+        loadBucketStartsToShared(d_localBucketStarts, s_bucketStarts);
 
         scatterBlockDataToGlobal(
             s_keys,
