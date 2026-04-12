@@ -3,8 +3,10 @@
     "cmake.options.statusBarVisibility": "icon",
     "cmake.ctest.testExplorerIntegrationEnabled": true,
     "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.buildType": "Release",
     "cmake.generator": "Unix Makefiles",
     "cmake.configureSettings": {
+        "CMAKE_BUILD_TYPE": "Release",
         "RADIX_ENABLE_TESTS": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
     },

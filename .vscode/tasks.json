@@ -9,6 +9,7 @@
                 "${workspaceFolder}",
                 "-B",
                 "${workspaceFolder}/build",
+                "-DCMAKE_BUILD_TYPE=Release",
                 "-DRADIX_ENABLE_TESTS=ON",
                 "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
             ],

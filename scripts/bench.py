@@ -263,12 +263,30 @@ def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
         key = (row["width"], row["distribution"], row["count"], row["sample"])
         grouped.setdefault(key, {})[row["impl"]] = row
 
+    width_order = {"u8": 0, "u16": 1, "u32": 2}
+    dist_order = {"uniform": 0, "nearlySorted": 1, "heavyHitter": 2}
+    count_order = {
+        "n2p18": 0,
+        "n2p20": 1,
+        "n2p22": 2,
+        "n2p24": 3,
+        "n1000000": 4,
+    }
+
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=SUMMARY_HEADERS)
         writer.writeheader()
 
-        for key in sorted(grouped, key=lambda item: (item[0], item[1], item[2], int(item[3]))):
+        for key in sorted(
+            grouped,
+            key=lambda item: (
+                width_order.get(item[0], 99),
+                dist_order.get(item[1], 99),
+                count_order.get(item[2], 99),
+                int(item[3]),
+            ),
+        ):
             pair = grouped[key]
             cpu_row = pair.get("cpu")
             cuda_row = pair.get("cuda")

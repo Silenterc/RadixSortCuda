@@ -178,7 +178,22 @@ namespace radix::detail
             int shift,
             std::size_t maxCount)
         {
+            constexpr size_t warpSize = 32;
             const auto localThreadBase = localThreadBaseIndex();
+            constexpr size_t numOfWarps = Config::kThreadsPerBlock / warpSize;
+            const auto warpGroupId = threadIdx.x / warpSize;
+            const auto localThreadWarpId = threadIdx.x % warpSize;
+
+            __shared__ std::uint32_t s_warpCounts[numOfWarps][Config::kRadix];
+
+            // !!! Since a warp is 32, the maximum radix can also be 32 -> 2^5
+            if (localThreadWarpId < Config::kRadix) 
+            {
+                s_warpCounts[warpGroupId][localThreadWarpId] = 0;
+            }
+            __syncwarp();
+
+            // Create per-warp local histograms
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
                 const auto local = localThreadBase + item;
@@ -186,9 +201,21 @@ namespace radix::detail
                 if (local < maxCount)
                 {
                     const auto currDigit = extractDigit(s_currentKeys[local], shift);
-                    // This isnt the most performant (high contention), revisit a better histogram calculation approach
-                    atomicAdd(&s_counts[currDigit], 1u);
+                    atomicAdd(&s_warpCounts[warpGroupId][currDigit], 1u);
                 }
+            }
+            __syncthreads();
+            
+            // Merge those histograms, each thread gets its own radix lane
+            // Thread 0 sums all the 0 counts, t1 sums the 1s ...
+            if (threadIdx.x < Config::kRadix)
+            {
+                std::uint32_t sum = 0;
+                for (size_t warp = 0; warp < numOfWarps; ++warp) 
+                {
+                    sum += s_warpCounts[warp][threadIdx.x];
+                }
+                s_counts[threadIdx.x] = sum;
             }
             __syncthreads();
         }
@@ -323,7 +350,7 @@ namespace radix::detail
         // Counts array for the currentKeys block (16 slots)
         __shared__ std::uint32_t s_counts[Config::kRadix];
 
-        initializeSharedCounts(s_counts);
+        // Unneeded: initializeSharedCounts(s_counts);
 
         // Compute counts
         computeCounts(s_currentKeys, s_counts, shift, maxCount);
