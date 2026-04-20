@@ -56,11 +56,44 @@ namespace radix::detail {
         buffers.numBlocks = 0;
     }
 
-    void radixSortDevice(std::uint32_t* d_keys, std::size_t count) {
+    void radixSortDevice(
+        std::uint32_t* d_keys,
+        std::size_t count,
+        int endBit,
+        DeviceBuffers& buffers) {
         if (count < 2) return;
         if (d_keys == nullptr) {
             throw std::runtime_error("radixSortDevice received a null device pointer.");
         }
+
+        const std::uint32_t* current = d_keys;
+        // Separate the pass stages
+        for (int shift = 0; shift < endBit; shift += Config::kBitsPerPass) {
+            // 1. Launch local-sort kernel into buffers.d_stage
+            // 2. Launch per-block bucket counts (histogram) kernel + local bucket starts
+            blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
+                current, buffers.d_stage, buffers.d_bucketCounts, buffers.d_localBucketStarts, count, shift
+            );
+
+            // 3. Prefix-sum the flattened [bucket][block] table
+            prefixSumBucketCounts(buffers);
+
+            // 4. Scatter into final pass positions in buffers.d_out
+            globalScatterKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
+                buffers.d_stage, buffers.d_localBucketStarts, buffers.d_bucketStarts, buffers.d_out, count, shift
+            );
+
+            current = buffers.d_out;
+        }
+
+        // d_keys is the output
+        if (current != d_keys) {
+            cudaMemcpy(d_keys, current, count * sizeof(std::uint32_t), cudaMemcpyDeviceToDevice);
+        }
+    }
+
+    void radixSortDevice(std::uint32_t* d_keys, std::size_t count) {
+        if (count < 2) return;
 
         DeviceBuffers buffers{};
         // Ceiling division
@@ -68,31 +101,8 @@ namespace radix::detail {
 
         allocateDeviceBuffers(buffers, count);
 
-        const std::uint32_t* current = d_keys;
         try {
-            // Separate the pass stages
-            for (int shift = 0; shift < 32; shift += Config::kBitsPerPass) {
-                // 1. Launch local-sort kernel into buffers.d_stage
-                // 2. Launch per-block bucket counts (histogram) kernel
-                blockLocalSortAndComputeCountsKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
-                    current, buffers.d_stage, buffers.d_bucketCounts, buffers.d_localBucketStarts, count, shift
-                );
-
-                // 3. Prefix-sum the flattened [bucket][block] table
-                prefixSumBucketCounts(buffers);
-
-                // 4. Scatter into final pass positions in buffers.d_out
-                globalScatterKernel<<<buffers.numBlocks, Config::kThreadsPerBlock>>>(
-                    buffers.d_stage, buffers.d_localBucketStarts, buffers.d_bucketStarts, buffers.d_out, count, shift
-                );
-
-                current = buffers.d_out;
-            }
-
-            // d_keys is the output
-            if (current != d_keys) {
-                cudaMemcpy(d_keys, current, count * sizeof(std::uint32_t), cudaMemcpyDeviceToDevice);
-            }
+            radixSortDevice(d_keys, count, 32, buffers);
         } catch (...) {
             freeDeviceBuffers(buffers);
             throw;

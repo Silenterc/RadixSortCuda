@@ -17,7 +17,8 @@ int main(int argc, char** argv) {
   }
 
   BenchmarkReport report;
-  if (!runBenchmark(cfg, radix::radixSortCub, "cub", report, error)) {
+  auto sorter = radix::makeRadixSortCubMeasured();
+  if (!runBenchmark(cfg, *sorter, "cub", report, error)) {
     std::cerr << error << "\n";
     return 1;
   }

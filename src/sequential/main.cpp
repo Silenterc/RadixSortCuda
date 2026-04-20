@@ -17,7 +17,8 @@ int main(int argc, char** argv) {
   }
 
   BenchmarkReport report;
-  if (!runBenchmark(cfg, radixSortCpu, "cpu", report, error)) {
+  auto sorter = makeRadixSortCpuMeasured();
+  if (!runBenchmark(cfg, *sorter, "cpu", report, error)) {
     std::cerr << error << "\n";
     return 1;
   }

@@ -90,12 +90,11 @@ bool generateAllDatasets(const std::string& rootDir) {
       {"u16", 16},
       {"u8", 8},
   }};
-  const std::array<CountSpec, 5> countSpecs = {{
-      {(1ULL << 18), "n2p18"},
-      {(1ULL << 20), "n2p20"},
+  const std::array<CountSpec, 4> countSpecs = {{
       {(1ULL << 22), "n2p22"},
       {(1ULL << 24), "n2p24"},
-      {1000000ULL, "n1000000"},
+      {(1ULL << 26), "n2p26"},
+      {100000000ULL, "n100000000"},
   }};
 
   NumberGenerator generator;

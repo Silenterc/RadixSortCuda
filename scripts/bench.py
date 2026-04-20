@@ -52,7 +52,7 @@ DEFAULTS = {
     "explore": {
         "widths": ["u8", "u16", "u32"],
         "distributions": ["uniform", "nearlySorted", "heavyHitter"],
-        "counts": ["n2p18", "n2p20", "n2p22", "n2p24", "n1000000"],
+        "counts": ["n2p22", "n2p24", "n2p26", "n100000000"],
         "samples": 1,
         "runs": 3,
         "warmup": 1,
@@ -61,7 +61,7 @@ DEFAULTS = {
     "stability": {
         "widths": ["u32"],
         "distributions": ["uniform", "nearlySorted", "heavyHitter"],
-        "counts": ["n2p18", "n2p20", "n2p22", "n2p24", "n1000000"],
+        "counts": ["n2p22", "n2p24", "n2p26", "n100000000"],
         "samples": 5,
         "runs": 5,
         "warmup": 1,
@@ -70,7 +70,7 @@ DEFAULTS = {
     "final": {
         "widths": ["u8", "u16", "u32"],
         "distributions": ["uniform", "nearlySorted", "heavyHitter"],
-        "counts": ["n2p18", "n2p20", "n2p22", "n2p24", "n1000000"],
+        "counts": ["n2p22", "n2p24", "n2p26", "n100000000"],
         "samples": 10,
         "runs": 5,
         "warmup": 1,
@@ -266,11 +266,10 @@ def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
     width_order = {"u8": 0, "u16": 1, "u32": 2}
     dist_order = {"uniform": 0, "nearlySorted": 1, "heavyHitter": 2}
     count_order = {
-        "n2p18": 0,
-        "n2p20": 1,
-        "n2p22": 2,
-        "n2p24": 3,
-        "n1000000": 4,
+        "n2p22": 0,
+        "n2p24": 1,
+        "n2p26": 2,
+        "n100000000": 3,
     }
 
     path.parent.mkdir(parents=True, exist_ok=True)

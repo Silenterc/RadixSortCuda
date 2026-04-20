@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "fileLoader.hpp"
 
@@ -26,13 +27,24 @@ struct BenchmarkReport {
   std::filesystem::path datasetPath;
 };
 
-using SortFn = void (*)(std::uint32_t*, std::uint64_t);
+class MeasuredSorter {
+  public:
+    virtual ~MeasuredSorter() = default;
+
+    virtual bool prepare(
+        const DatasetSpec& spec,
+        const std::vector<std::uint32_t>& input,
+        std::string& error) = 0;
+    virtual bool reset(std::string& error) = 0;
+    virtual bool runMeasured(double& elapsedMs, std::string& error) = 0;
+    virtual bool fetchResult(std::vector<std::uint32_t>& output, std::string& error) = 0;
+};
 
 bool parseBenchmarkArgs(int argc, char** argv, BenchmarkConfig& out, std::string& error);
 
 bool runBenchmark(
     const BenchmarkConfig& cfg,
-    SortFn sortFn,
+    MeasuredSorter& sorter,
     const std::string& implLabel,
     BenchmarkReport& report,
     std::string& error);

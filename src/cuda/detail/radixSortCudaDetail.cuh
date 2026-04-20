@@ -37,5 +37,11 @@ namespace radix::detail {
     */
     void prefixSumBucketCounts(DeviceBuffers& buffers);
 
+    void radixSortDevice(
+        std::uint32_t* d_keys,
+        std::size_t count,
+        int endBit,
+        DeviceBuffers& buffers);
+
     void radixSortDevice(std::uint32_t* d_keys, std::size_t count);
 };

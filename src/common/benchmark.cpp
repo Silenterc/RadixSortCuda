@@ -194,7 +194,7 @@ std::string usageString() {
       << "  --root <path>            Root directory (default: .)\n"
       << "  --width <u8|u16|u32>      Dataset width (default: u32)\n"
       << "  --distribution <name>    uniform | nearlySorted | heavyHitter (default: uniform)\n"
-      << "  --count <tag>            Dataset count tag, e.g. n2p24 or n1000000 (default: n2p20)\n"
+      << "  --count <tag>            Dataset count tag, e.g. n2p26 or n100000000 (default: n2p22)\n"
       << "  --sample <index>         Dataset sample index (default: 1)\n"
       << "  --runs <n>               Timed runs (default: 5)\n"
       << "  --warmup <n>             Warmup runs (default: 1)\n"
@@ -226,7 +226,7 @@ bool parseUnsignedArg(const char* value, std::size_t& out) {
 bool parseBenchmarkArgs(int argc, char** argv, BenchmarkConfig& out, std::string& error) {
   out.spec.width = DatasetWidth::U32;
   out.spec.distribution = DatasetDistribution::Uniform;
-  out.spec.countTag = "n2p20";
+  out.spec.countTag = "n2p22";
   out.spec.sampleIndex = 1;
   out.rootDir = ".";
   out.runs = 5;
@@ -322,38 +322,46 @@ bool parseBenchmarkArgs(int argc, char** argv, BenchmarkConfig& out, std::string
 
 bool runBenchmark(
     const BenchmarkConfig& cfg,
-    SortFn sortFn,
+    MeasuredSorter& sorter,
     const std::string& implLabel,
     BenchmarkReport& report,
     std::string& error) {
-  if (!sortFn) {
-    error = "Sort function is null";
-    return false;
-  }
-
   auto datasetOpt = loadDatasetOwned(cfg.rootDir, cfg.spec, error);
   if (!datasetOpt) {
     return false;
   }
   const LoadedDataset& dataset = *datasetOpt;
 
+  if (!sorter.prepare(cfg.spec, dataset.values, error)) {
+    return false;
+  }
+
   std::vector<double> timings;
   timings.reserve(cfg.runs);
+  std::vector<std::uint32_t> output;
 
   for (std::size_t run = 0; run < cfg.warmup + cfg.runs; ++run) {
-    std::vector<std::uint32_t> working = dataset.values;
-    const auto start = std::chrono::steady_clock::now();
-    sortFn(working.data(), static_cast<std::uint64_t>(working.size()));
-    const auto stop = std::chrono::steady_clock::now();
-
-    if (cfg.verify && !isSorted(working)) {
-      error = "Sortedness check failed";
+    if (!sorter.reset(error)) {
       return false;
     }
 
+    double elapsedMs = 0.0;
+    if (!sorter.runMeasured(elapsedMs, error)) {
+      return false;
+    }
+
+    if (cfg.verify) {
+      if (!sorter.fetchResult(output, error)) {
+        return false;
+      }
+      if (!isSorted(output)) {
+        error = "Sortedness check failed";
+        return false;
+      }
+    }
+
     if (run >= cfg.warmup) {
-      const std::chrono::duration<double, std::milli> elapsed = stop - start;
-      timings.push_back(elapsed.count());
+      timings.push_back(elapsedMs);
     }
   }
 
