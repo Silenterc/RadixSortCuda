@@ -13,7 +13,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  set(CMAKE_CUDA_ARCHITECTURES native)
+  set(CMAKE_CUDA_ARCHITECTURES "75;80")
 endif()
 
 option(RADIX_BUILD_SEQ "Build sequential C++ executable" ON)
@@ -58,6 +58,11 @@ if(RADIX_BUILD_SEQ)
   add_executable(radix_seq ${RADIX_SEQ_SOURCES})
   target_link_libraries(radix_seq PRIVATE radix_common)
 endif()
+
+add_executable(radix_generate_data
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/generate/main.cpp"
+)
+target_link_libraries(radix_generate_data PRIVATE radix_common)
 
 if(RADIX_BUILD_CUDA)
   add_executable(radix_cuda ${RADIX_CUDA_SOURCES})

@@ -11,7 +11,7 @@
 struct BenchmarkConfig {
   DatasetSpec spec;
   std::filesystem::path rootDir = ".";
-  std::size_t runs = 5;
+  std::size_t runs = 3;
   std::size_t warmup = 1;
   bool verify = true;
   bool showHelp = false;

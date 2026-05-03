@@ -13,6 +13,7 @@ from typing import Iterable
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RAW_HEADERS = [
+    "run_label",
     "impl",
     "width",
     "distribution",
@@ -26,33 +27,24 @@ RAW_HEADERS = [
     "max_ms",
 ]
 SUMMARY_HEADERS = [
+    "run_label",
+    "impl",
     "width",
     "distribution",
     "count",
     "sample",
     "runs",
     "warmup",
-    "cpu_min_ms",
-    "cpu_median_ms",
-    "cpu_mean_ms",
-    "cpu_max_ms",
-    "cuda_min_ms",
-    "cuda_median_ms",
-    "cuda_mean_ms",
-    "cuda_max_ms",
-    "cub_min_ms",
-    "cub_median_ms",
-    "cub_mean_ms",
-    "cub_max_ms",
-    "cuda_vs_cpu_speedup",
-    "cub_vs_cpu_speedup",
-    "cuda_vs_cub_ratio",
+    "min_ms",
+    "median_ms",
+    "mean_ms",
+    "max_ms",
 ]
 DEFAULTS = {
     "explore": {
         "widths": ["u8", "u16", "u32"],
         "distributions": ["uniform", "nearlySorted", "heavyHitter"],
-        "counts": ["n2p22", "n2p24", "n2p26", "n100000000"],
+        "counts": ["n2p24", "n2p25", "n50000000"],
         "samples": 1,
         "runs": 3,
         "warmup": 1,
@@ -61,18 +53,18 @@ DEFAULTS = {
     "stability": {
         "widths": ["u32"],
         "distributions": ["uniform", "nearlySorted", "heavyHitter"],
-        "counts": ["n2p22", "n2p24", "n2p26", "n100000000"],
+        "counts": ["n2p24", "n2p25", "n50000000"],
         "samples": 5,
-        "runs": 5,
+        "runs": 3,
         "warmup": 1,
         "impls": ["cpu", "cuda", "cub"],
     },
     "final": {
         "widths": ["u8", "u16", "u32"],
         "distributions": ["uniform", "nearlySorted", "heavyHitter"],
-        "counts": ["n2p22", "n2p24", "n2p26", "n100000000"],
-        "samples": 10,
-        "runs": 5,
+        "counts": ["n2p24", "n2p25", "n50000000"],
+        "samples": 5,
+        "runs": 3,
         "warmup": 1,
         "impls": ["cpu", "cuda", "cub"],
     },
@@ -107,8 +99,8 @@ def non_negative_int(value: str) -> int:
     return parsed
 
 
-def default_output_path(mode: str, suffix: str) -> Path:
-    return REPO_ROOT / "results" / f"{mode}_{suffix}.csv"
+def default_output_path(mode: str, run_label: str, suffix: str) -> Path:
+    return REPO_ROOT / "results" / f"{mode}_{run_label}_{suffix}.csv"
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -121,8 +113,9 @@ def create_parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(mode, help=f"Run the {mode} benchmark pass")
         sub.add_argument("--build-dir", type=Path, default=REPO_ROOT / "build")
         sub.add_argument("--root", type=Path, default=REPO_ROOT)
-        sub.add_argument("--output", type=Path, default=default_output_path(mode, "results"))
-        sub.add_argument("--summary", type=Path, default=default_output_path(mode, "summary"))
+        sub.add_argument("--run-label", required=True)
+        sub.add_argument("--output", type=Path)
+        sub.add_argument("--summary", type=Path)
         sub.add_argument("--runs", type=positive_int, default=defaults["runs"])
         sub.add_argument("--warmup", type=non_negative_int, default=defaults["warmup"])
         sub.add_argument("--samples", type=positive_int, default=defaults["samples"])
@@ -134,22 +127,19 @@ def create_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def ensure_build(root: Path, build_dir: Path) -> None:
-    subprocess.run(
-        [
-            "cmake",
-            "-S",
-            str(root),
-            "-B",
-            str(build_dir),
-            "-DCMAKE_BUILD_TYPE=Release",
-        ],
-        check=True,
-    )
-    subprocess.run(
-        ["cmake", "--build", str(build_dir), "--target", "radix_seq", "radix_cuda", "radix_cub", "-j"],
-        check=True,
-    )
+def ensure_binaries(build_dir: Path, impls: Iterable[str]) -> None:
+    missing: list[str] = []
+    for impl in impls:
+        binary = binary_path(build_dir, impl)
+        if not binary.is_file():
+            missing.append(str(binary))
+
+    if missing:
+        joined = "\n".join(missing)
+        raise ValueError(
+            "Missing benchmark binaries. Build them first and rerun bench.py:\n"
+            f"{joined}"
+        )
 
 
 def binary_path(build_dir: Path, impl: str) -> Path:
@@ -178,6 +168,11 @@ def build_cases(args: argparse.Namespace) -> list[BenchmarkCase]:
     if not impls:
         raise ValueError("No implementations were selected")
 
+    if len(impls) != 1:
+        raise ValueError(
+            "Per-config benchmark runs require exactly one implementation in --impls"
+        )
+
     for impl in impls:
         if impl not in {"cpu", "cuda", "cub"}:
             raise ValueError(f"Unsupported implementation: {impl}")
@@ -195,14 +190,18 @@ def parse_row(stdout: str) -> dict[str, str]:
     if not lines:
         raise ValueError("Benchmark command produced no output")
 
+    emitted_headers = RAW_HEADERS[1:]
     values = [item.strip() for item in lines[-1].split(",")]
-    if len(values) != len(RAW_HEADERS):
-        raise ValueError(f"Expected {len(RAW_HEADERS)} CSV columns, got {len(values)}: {lines[-1]}")
+    if len(values) != len(emitted_headers):
+        raise ValueError(
+            f"Expected {len(emitted_headers)} CSV columns, got {len(values)}: {lines[-1]}"
+        )
 
-    return dict(zip(RAW_HEADERS, values))
+    return dict(zip(emitted_headers, values))
 
 
 def run_case(
+    run_label: str,
     root: Path,
     build_dir: Path,
     runs: int,
@@ -228,10 +227,12 @@ def run_case(
         "--compact-csv",
     ]
     completed = subprocess.run(cmd, check=True, capture_output=True, text=True)
-    return parse_row(completed.stdout)
+    row = parse_row(completed.stdout)
+    row["run_label"] = run_label
+    return row
 
 
-def write_raw_csv(path: Path, rows: Iterable[dict[str, str]]) -> None:
+def write_raw_csv(path: Path, rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=RAW_HEADERS)
@@ -239,37 +240,13 @@ def write_raw_csv(path: Path, rows: Iterable[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def safe_ratio(numerator: float | None, denominator: float | None) -> str:
-    if numerator is None or denominator is None or denominator == 0.0:
-        return ""
-    return f"{numerator / denominator:.6f}"
-
-
-def metric_value(row: dict[str, str] | None, name: str) -> str:
-    if row is None:
-        return ""
-    return row[name]
-
-
-def metric_float(row: dict[str, str] | None, name: str) -> float | None:
-    if row is None:
-        return None
-    return float(row[name])
-
-
 def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
-    grouped: dict[tuple[str, str, str, str], dict[str, dict[str, str]]] = {}
-    for row in rows:
-        key = (row["width"], row["distribution"], row["count"], row["sample"])
-        grouped.setdefault(key, {})[row["impl"]] = row
-
     width_order = {"u8": 0, "u16": 1, "u32": 2}
     dist_order = {"uniform": 0, "nearlySorted": 1, "heavyHitter": 2}
     count_order = {
-        "n2p22": 0,
-        "n2p24": 1,
-        "n2p26": 2,
-        "n100000000": 3,
+        "n2p24": 0,
+        "n2p25": 1,
+        "n50000000": 2,
     }
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -277,47 +254,29 @@ def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
         writer = csv.DictWriter(handle, fieldnames=SUMMARY_HEADERS)
         writer.writeheader()
 
-        for key in sorted(
-            grouped,
+        for row in sorted(
+            rows,
             key=lambda item: (
-                width_order.get(item[0], 99),
-                dist_order.get(item[1], 99),
-                count_order.get(item[2], 99),
-                int(item[3]),
+                width_order.get(item["width"], 99),
+                dist_order.get(item["distribution"], 99),
+                count_order.get(item["count"], 99),
+                int(item["sample"]),
             ),
         ):
-            pair = grouped[key]
-            cpu_row = pair.get("cpu")
-            cuda_row = pair.get("cuda")
-            cub_row = pair.get("cub")
-
-            cpu_median = metric_float(cpu_row, "median_ms")
-            cuda_median = metric_float(cuda_row, "median_ms")
-            cub_median = metric_float(cub_row, "median_ms")
-
             writer.writerow(
                 {
-                    "width": key[0],
-                    "distribution": key[1],
-                    "count": key[2],
-                    "sample": key[3],
-                    "runs": metric_value(cpu_row or cuda_row or cub_row, "runs"),
-                    "warmup": metric_value(cpu_row or cuda_row or cub_row, "warmup"),
-                    "cpu_min_ms": metric_value(cpu_row, "min_ms"),
-                    "cpu_median_ms": metric_value(cpu_row, "median_ms"),
-                    "cpu_mean_ms": metric_value(cpu_row, "mean_ms"),
-                    "cpu_max_ms": metric_value(cpu_row, "max_ms"),
-                    "cuda_min_ms": metric_value(cuda_row, "min_ms"),
-                    "cuda_median_ms": metric_value(cuda_row, "median_ms"),
-                    "cuda_mean_ms": metric_value(cuda_row, "mean_ms"),
-                    "cuda_max_ms": metric_value(cuda_row, "max_ms"),
-                    "cub_min_ms": metric_value(cub_row, "min_ms"),
-                    "cub_median_ms": metric_value(cub_row, "median_ms"),
-                    "cub_mean_ms": metric_value(cub_row, "mean_ms"),
-                    "cub_max_ms": metric_value(cub_row, "max_ms"),
-                    "cuda_vs_cpu_speedup": safe_ratio(cpu_median, cuda_median),
-                    "cub_vs_cpu_speedup": safe_ratio(cpu_median, cub_median),
-                    "cuda_vs_cub_ratio": safe_ratio(cuda_median, cub_median),
+                    "run_label": row["run_label"],
+                    "impl": row["impl"],
+                    "width": row["width"],
+                    "distribution": row["distribution"],
+                    "count": row["count"],
+                    "sample": row["sample"],
+                    "runs": row["runs"],
+                    "warmup": row["warmup"],
+                    "min_ms": row["min_ms"],
+                    "median_ms": row["median_ms"],
+                    "mean_ms": row["mean_ms"],
+                    "max_ms": row["max_ms"],
                 }
             )
 
@@ -325,10 +284,13 @@ def write_summary_csv(path: Path, rows: list[dict[str, str]]) -> None:
 def main() -> int:
     parser = create_parser()
     args = parser.parse_args()
-
-    ensure_build(args.root, args.build_dir)
+    if args.output is None:
+        args.output = default_output_path(args.mode, args.run_label, "results")
+    if args.summary is None:
+        args.summary = default_output_path(args.mode, args.run_label, "summary")
 
     cases = build_cases(args)
+    ensure_binaries(args.build_dir, comma_list(args.impls))
     total = len(cases)
     rows: list[dict[str, str]] = []
 
@@ -338,7 +300,7 @@ def main() -> int:
             f"distribution={case.distribution} count={case.count} sample={case.sample}",
             flush=True,
         )
-        row = run_case(args.root, args.build_dir, args.runs, args.warmup, case)
+        row = run_case(args.run_label, args.root, args.build_dir, args.runs, args.warmup, case)
         rows.append(row)
 
     write_raw_csv(args.output, rows)

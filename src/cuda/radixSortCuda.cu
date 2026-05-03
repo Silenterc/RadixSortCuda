@@ -115,7 +115,12 @@ namespace radix
             return false;
           }
 
-          detail::radixSortDevice(d_keys_, count_, endBit_, buffers_);
+          try {
+            detail::radixSortDevice(d_keys_, count_, endBit_, buffers_);
+          } catch (const std::exception& ex) {
+            error = ex.what();
+            return false;
+          }
 
           if (!checkCuda(cudaGetLastError(), "radixSortDevice launch", error)) {
             return false;

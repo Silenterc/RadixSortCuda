@@ -36,15 +36,15 @@ namespace radix::detail
             std::uint32_t *s_keys,
             std::size_t maxCount)
         {
-            const auto localThreadBase = localThreadBaseIndex();
             const auto globalBlockBase = globalBlockBaseIndex();
 
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                const auto local = localThreadBase + item;
-                if (local < maxCount)
+                const std::size_t striped = item * blockDim.x + threadIdx.x;
+                if (striped < maxCount)
                 {
-                    s_keys[local] = d_in[globalBlockBase + static_cast<std::size_t>(local)];
+                    // We want thread access to the global memory to be coalesced, so for each loop: t0,t1,t2,t3...
+                    s_keys[striped] = d_in[globalBlockBase + striped];
                 }
             }
 
@@ -60,16 +60,14 @@ namespace radix::detail
             std::uint32_t *d_localBucketStarts,
             std::size_t maxCount)
         {
-            const auto localThreadBase = localThreadBaseIndex();
             const auto globalBlockBase = globalBlockBaseIndex();
 
             for (std::size_t item = 0; item < Config::kItemsPerThread; ++item)
             {
-                // Store the digits
-                const size_t local = localThreadBase + item;
-                if (local < maxCount)
+                const std::size_t striped = item * blockDim.x + threadIdx.x;
+                if (striped < maxCount)
                 {
-                    d_stage[globalBlockBase + local] = s_currentKeys[local];
+                    d_stage[globalBlockBase + striped] = s_currentKeys[striped];
                 }
             }
 

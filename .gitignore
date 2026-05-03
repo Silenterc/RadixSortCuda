@@ -3,6 +3,7 @@ build-tests/
 build-*/
 data/
 results/
+scripts/
 cmake-build-*/
 CMakeCache.txt
 CMakeFiles/

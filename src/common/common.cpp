@@ -84,17 +84,16 @@ bool generateAllDatasets(const std::string& rootDir) {
     const char* dirName;
   };
 
-  constexpr std::size_t samplesPerCount = 10;
+  constexpr std::size_t samplesPerCount = 5;
   const std::array<WidthSpec, 3> widthSpecs = {{
       {"u32", 32},
       {"u16", 16},
       {"u8", 8},
   }};
-  const std::array<CountSpec, 4> countSpecs = {{
-      {(1ULL << 22), "n2p22"},
+  const std::array<CountSpec, 3> countSpecs = {{
       {(1ULL << 24), "n2p24"},
-      {(1ULL << 26), "n2p26"},
-      {100000000ULL, "n100000000"},
+      {(1ULL << 25), "n2p25"},
+      {50000000ULL, "n50000000"},
   }};
 
   NumberGenerator generator;
@@ -143,14 +142,14 @@ bool generateAllDatasets(const std::string& rootDir) {
 
         {
           std::ofstream stream(nearlySortedDir / fileName);
-          if (!stream || !generator.generateNearlySortedToStream(stream, countSpec.value)) {
+          if (!stream || !generator.generateNearlySortedToStreamForBits(stream, countSpec.value, widthSpec.bits)) {
             return false;
           }
         }
 
         {
           std::ofstream stream(heavyHitterDir / fileName);
-          if (!stream || !generator.generateHeavyHitterToStream(stream, countSpec.value)) {
+          if (!stream || !generator.generateHeavyHitterToStreamForBits(stream, countSpec.value, widthSpec.bits)) {
             return false;
           }
         }

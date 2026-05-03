@@ -44,6 +44,14 @@ class NumberGenerator {
             uint64_t noiseMax = 15
         );
 
+        bool generateNearlySortedToStreamForBits(
+            std::ofstream &stream,
+            uint64_t count,
+            int bits,
+            char delimiter = ';',
+            uint64_t noiseMax = 15
+        );
+
         /**
          * A lot of duplicate elements, difficult for Radix Sort
          * 90% elements come from numHotKeys distinct values, 10% are random 32-bit values
@@ -52,6 +60,14 @@ class NumberGenerator {
             std::ofstream &stream, 
             uint64_t count, 
             char delimiter = ';' ,
+            uint64_t numHotkeys = 16
+        );
+
+        bool generateHeavyHitterToStreamForBits(
+            std::ofstream &stream,
+            uint64_t count,
+            int bits,
+            char delimiter = ';',
             uint64_t numHotkeys = 16
         );
 };

@@ -194,9 +194,9 @@ std::string usageString() {
       << "  --root <path>            Root directory (default: .)\n"
       << "  --width <u8|u16|u32>      Dataset width (default: u32)\n"
       << "  --distribution <name>    uniform | nearlySorted | heavyHitter (default: uniform)\n"
-      << "  --count <tag>            Dataset count tag, e.g. n2p26 or n100000000 (default: n2p22)\n"
+      << "  --count <tag>            Dataset count tag, e.g. n2p25 or n50000000 (default: n2p24)\n"
       << "  --sample <index>         Dataset sample index (default: 1)\n"
-      << "  --runs <n>               Timed runs (default: 5)\n"
+      << "  --runs <n>               Timed runs (default: 3)\n"
       << "  --warmup <n>             Warmup runs (default: 1)\n"
       << "  --compact-csv            Output a single CSV summary row\n"
       << "  --no-verify              Skip sortedness check\n"
@@ -226,10 +226,10 @@ bool parseUnsignedArg(const char* value, std::size_t& out) {
 bool parseBenchmarkArgs(int argc, char** argv, BenchmarkConfig& out, std::string& error) {
   out.spec.width = DatasetWidth::U32;
   out.spec.distribution = DatasetDistribution::Uniform;
-  out.spec.countTag = "n2p22";
+  out.spec.countTag = "n2p24";
   out.spec.sampleIndex = 1;
   out.rootDir = ".";
-  out.runs = 5;
+  out.runs = 3;
   out.warmup = 1;
   out.verify = true;
 
